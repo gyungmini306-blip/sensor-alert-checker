@@ -1,9 +1,11 @@
 import csv
+import math
 from html import escape
 from pathlib import Path
 
 THRESHOLD = 58.0
 BAR_BASE = 45.0
+CHART_MIN = 45.0
 LOG_FILE = Path(__file__).with_name("sensor_log.csv")
 REPORT_FILE = Path(__file__).with_name("report.html")
 DASHBOARD_TITLE = "우리 공장 온도 관제판"
@@ -58,28 +60,48 @@ def build_report_html(
     records: list[dict[str, float | str]],
     summary: dict[str, float | int | str],
 ) -> str:
-    chart_max = max(65.0, float(summary["max_temp"]) + 5.0)
-    chart_height = 220
+    max_temp = float(summary["max_temp"])
+    chart_max = max(62.0, float(math.ceil(max_temp + 2.0)))
+    chart_span = chart_max - CHART_MIN
+    chart_height = 240
+
+    threshold_bottom_px = round(((THRESHOLD - CHART_MIN) / chart_span) * chart_height)
+
+    tick_values = []
+    tick = int(CHART_MIN)
+    while tick <= int(chart_max):
+        tick_values.append(float(tick))
+        tick += 5
+    if tick_values[-1] != chart_max:
+        tick_values.append(chart_max)
+
+    grid_lines_html = []
+    for val in tick_values:
+        bottom_px = round(((val - CHART_MIN) / chart_span) * chart_height)
+        grid_lines_html.append(
+            f'<div class="grid-line" style="bottom:{bottom_px}px;"><span>{val:.0f}°C</span></div>'
+        )
 
     bars_html = []
+    labels_html = []
     for record in records:
         temp = float(record["온도"])
         time_label = escape(str(record["시간"]))
         is_alert = temp > THRESHOLD
-        height_px = max(8, round((temp / chart_max) * chart_height))
+        clamped = max(CHART_MIN, temp)
+        height_px = max(6, round(((clamped - CHART_MIN) / chart_span) * chart_height))
         bar_class = "bar alert" if is_alert else "bar normal"
         val_class = "bar-value alert-text" if is_alert else "bar-value"
         bars_html.append(
             f"""
             <div class="bar-col">
-              <div class="{val_class}">{temp:.1f}°C</div>
-              <div class="bar-track" style="height:{chart_height}px;">
-                <div class="{bar_class}" style="height:{height_px}px;"></div>
+              <div class="{bar_class}" style="height:{height_px}px;">
+                <span class="{val_class}">{temp:.1f}°C</span>
               </div>
-              <div class="bar-time">{time_label}</div>
             </div>
             """
         )
+        labels_html.append(f'<div class="bar-time">{time_label}</div>')
 
     rows_html = []
     for record in records:
@@ -225,48 +247,111 @@ def build_report_html(
     }}
     .dot.normal {{ background: var(--primary-bar); }}
     .dot.alert {{ background: var(--alert); }}
+    .chart-shell {{
+      position: relative;
+      padding: 28px 16px 0 54px;
+    }}
+    .chart-plot {{
+      position: relative;
+      height: {chart_height}px;
+      border-left: 2px solid #cbd5e1;
+      border-bottom: 2px solid #cbd5e1;
+    }}
+    .grid-line {{
+      position: absolute;
+      left: 0;
+      right: 0;
+      border-top: 1px dashed #e2e8f0;
+      pointer-events: none;
+    }}
+    .grid-line span {{
+      position: absolute;
+      left: -48px;
+      top: -9px;
+      width: 40px;
+      text-align: right;
+      font-size: 12px;
+      color: var(--sub);
+      font-weight: 600;
+    }}
+    .threshold-line {{
+      position: absolute;
+      left: 0;
+      right: 0;
+      border-top: 2px dashed var(--alert);
+      z-index: 3;
+      pointer-events: none;
+    }}
+    .threshold-tag {{
+      position: absolute;
+      right: 6px;
+      top: -24px;
+      background: #fee2e2;
+      color: var(--alert);
+      border: 1px solid #fecaca;
+      border-radius: 6px;
+      padding: 1px 8px;
+      font-size: 12px;
+      font-weight: 700;
+    }}
     .chart {{
+      position: relative;
+      z-index: 2;
       display: flex;
       align-items: flex-end;
       justify-content: space-around;
       gap: 12px;
-      padding: 12px 10px 4px;
-      border-bottom: 2px solid var(--line);
+      padding: 0 12px;
+      height: {chart_height}px;
     }}
     .bar-col {{
       flex: 1;
       display: flex;
-      flex-direction: column;
-      align-items: center;
-      min-width: 60px;
+      justify-content: center;
+      align-items: flex-end;
+      height: 100%;
+      min-width: 56px;
+    }}
+    .bar {{
+      position: relative;
+      width: 100%;
+      max-width: 54px;
+      border-radius: 7px 7px 0 0;
     }}
     .bar-value {{
-      font-size: 13px;
+      position: absolute;
+      left: 50%;
+      bottom: calc(100% + 5px);
+      transform: translateX(-50%);
+      font-size: 12px;
       font-weight: 700;
       color: var(--sub);
-      margin-bottom: 6px;
+      white-space: nowrap;
     }}
     .bar-value.alert-text {{
       color: var(--alert);
     }}
-    .bar-track {{
-      width: 100%;
-      max-width: 56px;
+    .bar.normal {{ background: linear-gradient(180deg, #3b82f6, #1d4ed8); }}
+    .bar.alert {{ background: linear-gradient(180deg, #ef4444, #b91c1c); }}
+    .x-labels {{
       display: flex;
-      align-items: flex-end;
-      justify-content: center;
+      justify-content: space-around;
+      gap: 12px;
+      padding: 8px 12px 0;
     }}
-    .bar {{
-      width: 100%;
-      border-radius: 8px 8px 0 0;
-    }}
-    .bar.normal {{ background: var(--primary-bar); }}
-    .bar.alert {{ background: var(--alert); }}
     .bar-time {{
-      margin-top: 8px;
+      flex: 1;
+      text-align: center;
       font-size: 13px;
       font-weight: 600;
       color: var(--ink);
+      min-width: 56px;
+    }}
+    .chart-note {{
+      margin-top: 10px;
+      font-size: 12px;
+      color: var(--sub);
+      text-align: right;
     }}
     table {{
       width: 100%;
@@ -344,8 +429,20 @@ def build_report_html(
           <span><i class="dot alert"></i>경보 (58.0°C 초과)</span>
         </div>
       </div>
-      <div class="chart">
-        {"".join(bars_html)}
+      <div class="chart-shell">
+        <div class="chart-plot">
+          {"".join(grid_lines_html)}
+          <div class="threshold-line" style="bottom:{threshold_bottom_px}px;">
+            <span class="threshold-tag">기준선 {THRESHOLD:.1f}°C</span>
+          </div>
+          <div class="chart">
+            {"".join(bars_html)}
+          </div>
+        </div>
+        <div class="x-labels">
+          {"".join(labels_html)}
+        </div>
+        <div class="chart-note">Y축 기준: {CHART_MIN:.0f}°C ~ {chart_max:.0f}°C (45°C 바닥 기준)</div>
       </div>
     </section>
 
