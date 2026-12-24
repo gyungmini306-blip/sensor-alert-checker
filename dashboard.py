@@ -2,6 +2,7 @@ import csv
 from pathlib import Path
 
 THRESHOLD = 58.0
+BAR_BASE = 45.0
 LOG_FILE = Path(__file__).with_name("sensor_log.csv")
 DASHBOARD_TITLE = "우리 공장 온도 관제판"
 
@@ -40,10 +41,22 @@ def print_summary(summary: dict[str, float | int | str]) -> None:
     print(f"기준값({int(THRESHOLD)}도) 초과 횟수: {summary['exceeded_count']}회")
 
 
+def print_status_board(records: list[dict[str, float | str]]) -> None:
+    print()
+    print("[시간별 온도 상황판]")
+    for record in records:
+        temp = float(record["온도"])
+        bar_count = max(0, int(temp - BAR_BASE))
+        bar = "■" * bar_count
+        alert = " 경보" if temp > THRESHOLD else ""
+        print(f"{record['시간']} {temp:4.1f}도 {bar}{alert}")
+
+
 def main() -> None:
     records = load_records(LOG_FILE)
     summary = summarize(records)
     print_summary(summary)
+    print_status_board(records)
 
 
 if __name__ == "__main__":
